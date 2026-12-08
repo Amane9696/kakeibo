@@ -773,12 +773,20 @@ function doEdDelete(){
 /* ============ receipt AI ============ */
 function fileToBase64(file){ return new Promise(function(res,rej){ var r=new FileReader(); r.onload=function(){ res(String(r.result)); }; r.onerror=rej; r.readAsDataURL(file); }); }
 var AI_PROMPT='あなたは日本のレシート読み取りAIです。画像から次のJSONだけを返してください（説明文・コードフェンス禁止）。\n{"date":"YYYY-MM-DD","store":"店舗名","items":[{"name":"商品名","amount":税込金額の数値,"category":"次のいずれか：'+DEF_CATS.join('、')+'","beneficiary":"husband|shared|wife"}]}\nbeneficiaryは推測できなければ shared にしてください。割引行はマイナス金額の明細として含めてください。読み取れない項目は空文字または推測で補ってください。';
-function callGemini(b64, mime){
-  return fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent',{
+var GEMINI_MODELS=['gemini-flash-latest','gemini-3.5-flash','gemini-3.8-flash'];
+function callGeminiModel(model, b64, mime){
+  return fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{
     method:'POST', headers:{'Content-Type':'application/json','x-goog-api-key':cfg.geminiKey},
     body: JSON.stringify({ contents:[{ parts:[ {text:AI_PROMPT}, {inline_data:{mime_type:mime,data:b64}} ] }], generationConfig:{ response_mime_type:'application/json' } })
   }).then(function(r){ if(!r.ok) throw new Error('Gemini APIエラー '+r.status); return r.json(); })
   .then(function(j){ var txt=(((j.candidates||[])[0]||{}).content||{}).parts; var s=(txt&&txt[0]&&txt[0].text)||''; return JSON.parse(s.replace(/```json|```/g,'').trim()); });
+}
+function callGemini(b64, mime){
+  var chain=Promise.reject(new Error('start'));
+  GEMINI_MODELS.forEach(function(m){
+    chain=chain.catch(function(){ return callGeminiModel(m,b64,mime); });
+  });
+  return chain;
 }
 function callOpenAI(dataUrl){
   return fetch('https://api.openai.com/v1/chat/completions',{
